@@ -62,6 +62,34 @@ scripts/build.sh linux-arm64
 Then copy the `build/linux-arm64/` folder to the device. On an ARM64 Linux
 machine with enough memory, the same command builds natively.
 
+### Building for TrimUI Brick Stock OS
+
+The separate `trimui-brick` CMake preset targets the Allwinner A133P
+(AArch64/Cortex-A53). On Ubuntu, install the cross-compiler and target SDL
+dependencies:
+
+```sh
+sudo dpkg --add-architecture arm64
+sudo apt-get update
+sudo apt-get install binutils-aarch64-linux-gnu cmake gcc-aarch64-linux-gnu \
+  g++-aarch64-linux-gnu libasound2-dev:arm64 libdrm-dev:arm64 \
+  libegl-dev:arm64 libgbm-dev:arm64 libgles-dev:arm64 libudev-dev:arm64 \
+  ninja-build pkg-config python3-venv
+```
+
+SDL3 is built from the project's pinned source for the target.
+
+With the pinned firmware file available in the checkout, configure and build
+with:
+
+```sh
+cmake --preset trimui-brick -DM8_FIRMWARE="$PWD/M8_V6_5_2C_HEADLESS.hex"
+cmake --build build/trimui-brick --target m8emu
+```
+
+The `Build TrimUI Brick` workflow uses the same preset and uploads
+`dist/Apps/m8emu/` as `m8emu-trimui-brick`.
+
 ## 4. Run
 
 The build leaves everything in `build/<target>/`. Keep that folder

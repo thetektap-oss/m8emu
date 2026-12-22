@@ -168,6 +168,13 @@
       "toolchainFile": "${sourceDir}/cmake/toolchains/handheld-arm64.cmake"
     },
     {
+      "name": "trimui-brick",
+      "displayName": "TrimUI Brick Stock OS (AArch64)",
+      "inherits": "linux-arm64",
+      "binaryDir": "${sourceDir}/build/trimui-brick",
+      "toolchainFile": "${sourceDir}/cmake/trimui-aarch64.cmake"
+    },
+    {
       "name": "macos",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",

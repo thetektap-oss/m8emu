@@ -1,0 +1,119 @@
+name: Build TrimUI Brick
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-trimui-brick:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install AArch64 compiler and SDL dependencies
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture arm64
+          sources=$(mktemp)
+          trap 'rm -f "$sources"' EXIT
+          cat > "$sources" <<'EOF'
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates noble-backports
+          Components: main universe restricted multiverse
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: http://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main universe restricted multiverse
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: http://ports.ubuntu.com/ubuntu-ports/
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main universe restricted multiverse
+          Architectures: arm64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo apt-get -o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=- install --no-install-recommends -y \
+            binutils-aarch64-linux-gnu \
+            cmake \
+            gcc-aarch64-linux-gnu \
+            g++-aarch64-linux-gnu \
+            libasound2-dev:arm64 \
+            libdrm-dev:arm64 \
+            libegl-dev:arm64 \
+            libgbm-dev:arm64 \
+            libgles-dev:arm64 \
+            libudev-dev:arm64 \
+            ninja-build \
+            pkg-config
+
+      - name: Install AOT generator dependency
+        run: python -m pip install -r aot/requirements.txt
+
+      - name: Verify firmware input
+        run: |
+          firmware=M8_V6_5_2C_HEADLESS.hex
+          if [ ! -f "$firmware" ]; then
+            echo "::error::Missing $firmware. Provide the pinned firmware in the checkout to run this build."
+            exit 1
+          fi
+          echo "434dd3d2e06765b4c3c523f21142bc57cd0811b6a7dc6a7b9596876fcb744f5c  $firmware" | sha256sum --check
+
+      - name: Configure and build
+        env:
+          PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          PKG_CONFIG_SYSROOT_DIR: /
+        run: |
+          cmake --preset trimui-brick \
+            -DM8_FIRMWARE="$GITHUB_WORKSPACE/M8_V6_5_2C_HEADLESS.hex" \
+            -DM8_BUILD_AOT=ON \
+            -DM8_BUILD_DESKTOP=ON \
+            -DM8_FETCH_SDL=ON \
+            -DM8_PORTABLE_BUNDLE=ON
+          cmake --build build/trimui-brick --target m8emu --parallel 2
+
+      - name: Assemble TrimUI app bundle
+        run: |
+          build=build/trimui-brick
+          app=dist/Apps/m8emu
+          mkdir -p "$app/lib" "$app/m8rt" "$app/aot"
+          cp "$build/m8emu" "$app/m8emu"
+          cp -a "$build/firmware" "$app/"
+          cp -a "$build/licenses" "$app/"
+          cp "$build/gamecontrollerdb.txt" "$app/"
+          for directory in m8rt aot; do
+            find "$build/$directory" -maxdepth 1 \( -type f -o -type l \) \
+              -name '*.so*' -exec cp -a -t "$app/$directory" {} +
+          done
+          find "$build/_deps/sdl3-build" -maxdepth 3 \( -type f -o -type l \) \
+            -name 'libSDL3.so*' -exec cp -a -t "$app/lib" {} +
+          if ! find "$app/lib" -maxdepth 1 -name 'libSDL3.so*' -print -quit | grep -q .; then
+            echo "::error::The cross-built SDL3 shared library was not found."
+            exit 1
+          fi
+          chmod +x "$app/launch.sh"
+
+      - name: Upload TrimUI Brick artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: m8emu-trimui-brick
+          path: dist/Apps/m8emu/
+          if-no-files-found: error

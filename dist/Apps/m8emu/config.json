@@ -1,0 +1,4 @@
+{
+  "label": "M8 Headless",
+  "launch": "launch.sh"
+}

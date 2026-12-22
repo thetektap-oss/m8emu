@@ -1,5 +1,13 @@
 /build/
 /dist/
+!/dist/
+/dist/*
+!/dist/Apps/
+/dist/Apps/*
+!/dist/Apps/m8emu/
+/dist/Apps/m8emu/*
+!/dist/Apps/m8emu/config.json
+!/dist/Apps/m8emu/launch.sh
 /.cache/
 __pycache__/
 *.pyc
