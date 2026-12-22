@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build-trimui-brick:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
@@ -31,21 +31,21 @@ jobs:
           cat > "$sources" <<'EOF'
           Types: deb
           URIs: http://archive.ubuntu.com/ubuntu/
-          Suites: noble noble-updates noble-backports
+          Suites: jammy jammy-updates jammy-backports
           Components: main universe restricted multiverse
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
           Types: deb
           URIs: http://security.ubuntu.com/ubuntu/
-          Suites: noble-security
+          Suites: jammy-security
           Components: main universe restricted multiverse
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
           Types: deb
           URIs: http://ports.ubuntu.com/ubuntu-ports/
-          Suites: noble noble-updates noble-backports noble-security
+          Suites: jammy jammy-updates jammy-backports jammy-security
           Components: main universe restricted multiverse
           Architectures: arm64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
@@ -101,15 +101,18 @@ jobs:
           cp "$build/gamecontrollerdb.txt" "$app/"
           for directory in m8rt aot; do
             find "$build/$directory" -maxdepth 1 \( -type f -o -type l \) \
-              -name '*.so*' -exec cp -a -t "$app/$directory" {} +
+              -name '*.so*' -exec cp -L -t "$app/$directory" {} +
+            find "$build/$directory" -maxdepth 1 \( -type f -o -type l \) \
+              -name '*.so*' -exec cp -L -t "$app/lib" {} +
           done
           find "$build/_deps/sdl3-build" -maxdepth 3 \( -type f -o -type l \) \
-            -name 'libSDL3.so*' -exec cp -a -t "$app/lib" {} +
-          if ! find "$app/lib" -maxdepth 1 -name 'libSDL3.so*' -print -quit | grep -q .; then
-            echo "::error::The cross-built SDL3 shared library was not found."
+            -name 'libSDL3.so*' -exec cp -L -t "$app/lib" {} +
+          if ! find "$app/lib" -maxdepth 1 -name 'libSDL3.so.0' -print -quit | grep -q .; then
+            echo "::error::The cross-built libSDL3.so.0 shared library was not found."
             exit 1
           fi
-          chmod +x "$app/launch.sh"
+          sed -i 's/\r$//' "$app/launch.sh"
+          chmod +x "$app/launch.sh" "$app/m8emu"
 
       - name: Upload TrimUI Brick artifact
         uses: actions/upload-artifact@v4
