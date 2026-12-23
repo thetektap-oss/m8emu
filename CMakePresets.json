@@ -173,7 +173,8 @@
       "inherits": "linux-arm64",
       "binaryDir": "${sourceDir}/build/trimui-brick",
       "cacheVariables": {
-        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF"
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF",
+        "M8_RT_LOCAL_CALLS": "OFF"
       },
       "toolchainFile": "${sourceDir}/cmake/trimui-aarch64.cmake"
     },
