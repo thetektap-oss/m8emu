@@ -102,6 +102,16 @@ jobs:
           app=dist/Apps/m8emu
           mkdir -p "$app/lib" "$app/m8rt" "$app/aot"
           cp "$build/m8emu" "$app/m8emu"
+          for library in ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libgcc_s.so.1 libstdc++.so.6; do
+            cp -L "/usr/aarch64-linux-gnu/lib/$library" "$app/lib/"
+          done
+          for library in libpthread.so.0 libdl.so.2 librt.so.1; do
+            path="/usr/aarch64-linux-gnu/lib/$library"
+            if [ -e "$path" ]; then
+              cp -L "$path" "$app/lib/"
+            fi
+          done
+          chmod +x "$app/lib/ld-linux-aarch64.so.1"
           cp -a "$build/firmware" "$app/"
           cp -a "$build/licenses" "$app/"
           cp "$build/gamecontrollerdb.txt" "$app/"
