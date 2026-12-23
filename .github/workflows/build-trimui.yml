@@ -85,6 +85,7 @@ jobs:
           cmake --preset trimui-brick \
             -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-12 \
             -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-12 \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
             -DM8_FIRMWARE="$GITHUB_WORKSPACE/M8_V6_5_2C_HEADLESS.hex" \
             -DM8_BUILD_AOT=ON \
             -DM8_BUILD_DESKTOP=ON \

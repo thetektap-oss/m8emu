@@ -172,6 +172,9 @@
       "displayName": "TrimUI Brick Stock OS (AArch64)",
       "inherits": "linux-arm64",
       "binaryDir": "${sourceDir}/build/trimui-brick",
+      "cacheVariables": {
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF"
+      },
       "toolchainFile": "${sourceDir}/cmake/trimui-aarch64.cmake"
     },
     {
