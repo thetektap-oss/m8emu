@@ -86,6 +86,7 @@ jobs:
             -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-12 \
             -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-12 \
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DM8_RT_LOCAL_CALLS=OFF \
             -DM8_FIRMWARE="$GITHUB_WORKSPACE/M8_V6_5_2C_HEADLESS.hex" \
             -DM8_BUILD_AOT=ON \
@@ -93,6 +94,7 @@ jobs:
             -DM8_FETCH_SDL=ON \
             -DM8_PORTABLE_BUNDLE=ON
           cmake --build build/trimui-brick --target m8emu --parallel 2
+          test -f build/trimui-brick/m8rt/libm8rt.so
 
       - name: Assemble TrimUI app bundle
         run: |
