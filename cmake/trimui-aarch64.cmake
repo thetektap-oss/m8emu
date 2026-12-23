@@ -1,7 +1,7 @@
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
 
-find_program(M8_TRIMUI_AARCH64_CC NAMES aarch64-linux-gnu-gcc REQUIRED)
+find_program(M8_TRIMUI_AARCH64_CC NAMES aarch64-linux-gnu-gcc-12 REQUIRED)
 set(CMAKE_C_COMPILER "${M8_TRIMUI_AARCH64_CC}" CACHE FILEPATH
     "TrimUI Brick AArch64 C compiler" FORCE)
 
