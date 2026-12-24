@@ -113,8 +113,41 @@ jobs:
               cp -L "$path" "$app/lib/"
             fi
           done
-          for library in libdrm.so.2 libgbm.so.1 libwayland-client.so.0 libffi.so.8; do
+          for library in libdrm.so.2 libgbm.so.1; do
             cp -L "/usr/lib/aarch64-linux-gnu/$library" "$app/lib/"
+          done
+          libraries=(libdrm.so.2 libgbm.so.1)
+          declare -A copied_libraries=()
+          for ((index = 0; index < ${#libraries[@]}; index++)); do
+            library=${libraries[index]}
+            if [[ ${copied_libraries[$library]+present} ]]; then
+              continue
+            fi
+            copied_libraries[$library]=1
+            while IFS= read -r needed; do
+              case "$needed" in
+                libc.so.6|libm.so.6|ld-linux-aarch64.so.1)
+                  continue
+                  ;;
+              esac
+              if [[ ${copied_libraries[$needed]+present} ]]; then
+                continue
+              fi
+              found=false
+              for library_dir in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu; do
+                dependency="$library_dir/$needed"
+                if [[ -f "$dependency" ]]; then
+                  cp -L "$dependency" "$app/lib/"
+                  libraries+=("$needed")
+                  found=true
+                  break
+                fi
+              done
+              if [[ "$found" != true ]]; then
+                echo "::error::Could not find $needed, required by $library."
+                exit 1
+              fi
+            done < <(aarch64-linux-gnu-objdump -p "$app/lib/$library" | awk '$1 == "NEEDED" {print $2}')
           done
           chmod +x "$app/lib/ld-linux-aarch64.so.1"
           cp -a "$build/firmware" "$app/"
@@ -132,6 +165,7 @@ jobs:
             echo "::error::The cross-built libSDL3.so.0 shared library was not found."
             exit 1
           fi
+          ls -la "$app/lib"
           sed -i 's/\r$//' "$app/launch.sh"
           chmod +x "$app/launch.sh" "$app/m8emu"
 
