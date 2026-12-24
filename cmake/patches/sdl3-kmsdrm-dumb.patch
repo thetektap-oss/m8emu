@@ -1,0 +1,266 @@
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -52,0 +53,2 @@
++#include <sys/ioctl.h>
++#include <sys/mman.h>
+@@ -287,0 +290,3 @@
++    device->CreateWindowFramebuffer = KMSDRM_CreateWindowFramebuffer;
++    device->UpdateWindowFramebuffer = KMSDRM_UpdateWindowFramebuffer;
++    device->DestroyWindowFramebuffer = KMSDRM_DestroyWindowFramebuffer;
+@@ -1316,0 +1322,160 @@
++static bool KMSDRM_DRMInit(SDL_VideoDevice *_this)
++{
++    SDL_VideoData *viddata = _this->internal;
++
++    if (viddata->drm_fd < 0) {
++        viddata->drm_fd = open(viddata->devpath, O_RDWR | O_CLOEXEC);
++        if (viddata->drm_fd < 0) {
++            return SDL_SetError("Could not open %s: %s", viddata->devpath, strerror(errno));
++        }
++    }
++
++    if (KMSDRM_drmSetMaster(viddata->drm_fd) < 0) {
++        return SDL_SetError("Could not become DRM master: %s", strerror(errno));
++    }
++    return true;
++}
++
++static void KMSDRM_DestroyDumbBuffer(SDL_VideoDevice *_this, SDL_WindowData *windata)
++{
++    SDL_VideoData *viddata = _this->internal;
++    struct drm_mode_destroy_dumb destroy = { 0 };
++
++    if (windata->dumb.fb_id && viddata->drm_fd >= 0) {
++        if (KMSDRM_drmModeRmFB(viddata->drm_fd, windata->dumb.fb_id) != 0) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not remove DRM framebuffer: %s", strerror(errno));
++        }
++        windata->dumb.fb_id = 0;
++    }
++    if (windata->dumb.map) {
++        if (munmap(windata->dumb.map, windata->dumb.size) != 0) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not unmap DRM dumb buffer: %s", strerror(errno));
++        }
++        windata->dumb.map = NULL;
++    }
++    if (windata->dumb.handle && viddata->drm_fd >= 0) {
++        destroy.handle = windata->dumb.handle;
++        if (ioctl(viddata->drm_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy) != 0) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not destroy DRM dumb buffer: %s", strerror(errno));
++        }
++    }
++    SDL_zero(windata->dumb);
++}
++
++bool KMSDRM_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window,
++                                    SDL_PixelFormat *format, void **pixels, int *pitch)
++{
++    SDL_WindowData *windata = window->internal;
++    SDL_VideoData *viddata = _this->internal;
++    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
++    struct drm_mode_create_dumb create = { 0 };
++    struct drm_mode_map_dumb map = { 0 };
++    int ret;
++
++    if (!windata->software_framebuffer) {
++        return SDL_SetError("KMSDRM framebuffer requested for a non-software window");
++    }
++    if (viddata->drm_fd < 0 || !dispdata->connector || !dispdata->crtc) {
++        return SDL_SetError("KMSDRM display is not available for software rendering");
++    }
++    if (!dispdata->mode.hdisplay || !dispdata->mode.vdisplay) {
++        return SDL_SetError("KMSDRM selected an invalid display mode");
++    }
++
++    KMSDRM_DestroyWindowFramebuffer(_this, window);
++
++    create.width = dispdata->mode.hdisplay;
++    create.height = dispdata->mode.vdisplay;
++    create.bpp = 32;
++    if (ioctl(viddata->drm_fd, DRM_IOCTL_MODE_CREATE_DUMB, &create) != 0) {
++        return SDL_SetError("Could not create DRM dumb buffer: %s", strerror(errno));
++    }
++    windata->dumb.handle = create.handle;
++    windata->dumb.pitch = create.pitch;
++    windata->dumb.size = create.size;
++    if (!create.handle || !create.pitch || !create.size) {
++        SDL_SetError("DRM returned an invalid dumb buffer");
++        goto failed;
++    }
++
++    map.handle = create.handle;
++    if (ioctl(viddata->drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &map) != 0) {
++        SDL_SetError("Could not map DRM dumb buffer: %s", strerror(errno));
++        goto failed;
++    }
++    windata->dumb.map = mmap(NULL, (size_t)create.size, PROT_READ | PROT_WRITE,
++                             MAP_SHARED, viddata->drm_fd, (off_t)map.offset);
++    if (windata->dumb.map == MAP_FAILED) {
++        windata->dumb.map = NULL;
++        SDL_SetError("Could not mmap DRM dumb buffer: %s", strerror(errno));
++        goto failed;
++    }
++    SDL_memset(windata->dumb.map, 0, (size_t)create.size);
++
++    ret = KMSDRM_drmModeAddFB(viddata->drm_fd, create.width, create.height, 24, 32,
++                              create.pitch, create.handle, &windata->dumb.fb_id);
++    if (ret != 0) {
++        SDL_SetError("Could not add DRM dumb framebuffer: %s", strerror(errno));
++        goto failed;
++    }
++
++    ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                windata->dumb.fb_id, 0, 0,
++                                &dispdata->connector->connector_id, 1, &dispdata->mode);
++    if (ret != 0) {
++        SDL_SetError("Could not set DRM dumb framebuffer mode: %s", strerror(errno));
++        goto failed;
++    }
++    windata->dumb_modeset = true;
++
++    *format = SDL_PIXELFORMAT_XRGB8888;
++    *pixels = windata->dumb.map;
++    *pitch = (int)windata->dumb.pitch;
++    return true;
++
++failed:
++    KMSDRM_DestroyWindowFramebuffer(_this, window);
++    return false;
++}
++
++bool KMSDRM_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window,
++                                    const SDL_Rect *rects, int numrects)
++{
++    SDL_WindowData *windata = window->internal;
++
++    if (!windata->software_framebuffer || !windata->dumb.map || !windata->dumb_modeset) {
++        return SDL_SetError("KMSDRM software framebuffer is not active");
++    }
++    return true;
++}
++
++void KMSDRM_DestroyWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window)
++{
++    SDL_WindowData *windata = window->internal;
++    SDL_VideoData *viddata = _this->internal;
++    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
++    int ret;
++
++    if (!windata || !windata->software_framebuffer) {
++        return;
++    }
++
++    if (windata->dumb_modeset) {
++        if (viddata->drm_fd >= 0 && dispdata->crtc && dispdata->connector) {
++            ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                        dispdata->crtc->buffer_id, 0, 0,
++                                        &dispdata->connector->connector_id, 1,
++                                        &dispdata->original_mode);
++        } else {
++            errno = ENODEV;
++            ret = -1;
++        }
++        if (ret != 0) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not restore original CRTC mode: %s", strerror(errno));
++        }
++        windata->dumb_modeset = false;
++    }
++
++    KMSDRM_DestroyDumbBuffer(_this, windata);
++}
++
+@@ -1320,0 +1486 @@
++    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+@@ -1322,3 +1488,5 @@
+-    /* Can't recreate EGL surfaces right now, need to wait until SwapWindow
+-       so the correct thread-local surface and context state are available */
+-    windata->egl_surface_dirty = true;
++    if (!windata->software_framebuffer) {
++        /* Can't recreate EGL surfaces right now, need to wait until SwapWindow
++           so the correct thread-local surface and context state are available */
++        windata->egl_surface_dirty = true;
++    }
+@@ -1329,0 +1498,5 @@
++    if (windata->software_framebuffer) {
++        dispdata->mode = mode;
++        window->w = window->windowed.w = mode.hdisplay;
++        window->h = window->windowed.h = mode.vdisplay;
++    }
+@@ -1420,0 +1594 @@
++    int ret;
+@@ -1424 +1598,14 @@
+-        if (!(window->flags & SDL_WINDOW_VULKAN)) {
++        SDL_WindowData *windata = window->internal;
++        if (windata->software_framebuffer) {
++            SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
++            if (windata->dumb_modeset) {
++                ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                            dispdata->crtc->buffer_id, 0, 0,
++                                            &dispdata->connector->connector_id, 1,
++                                            &dispdata->original_mode);
++                if (ret != 0) {
++                    SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not restore CRTC mode while releasing VT: %s", strerror(errno));
++                }
++                windata->dumb_modeset = false;
++            }
++        } else if (!(window->flags & SDL_WINDOW_VULKAN)) {
+@@ -1440 +1627,12 @@
+-        if (!(window->flags & SDL_WINDOW_VULKAN)) {
++        SDL_WindowData *windata = window->internal;
++        if (windata->software_framebuffer && windata->dumb.fb_id) {
++            SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
++            if (KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                      windata->dumb.fb_id, 0, 0,
++                                      &dispdata->connector->connector_id, 1,
++                                      &dispdata->mode) == 0) {
++                windata->dumb_modeset = true;
++            } else {
++                SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not restore DRM dumb framebuffer after VT switch: %s", strerror(errno));
++            }
++        } else if (!(window->flags & SDL_WINDOW_VULKAN)) {
+@@ -1577 +1775,8 @@
+-    if (!is_vulkan && viddata->gbm_init) {
++    if (windata->software_framebuffer) {
++        KMSDRM_DestroyWindowFramebuffer(_this, window);
++        if (viddata->num_windows <= 1 && viddata->drm_fd >= 0 &&
++            !KMSDRM_DropMaster(_this)) {
++            close(viddata->drm_fd);
++            viddata->drm_fd = -1;
++        }
++    } else if (!is_vulkan && viddata->gbm_init) {
+@@ -1647,0 +1853,4 @@
++    const char *render_driver = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
++    bool software_rendering = !is_vulkan && !vulkan_mode &&
++                              !(window->flags & SDL_WINDOW_OPENGL) &&
++                              render_driver && SDL_strcasecmp(render_driver, "software") == 0;
+@@ -1666 +1875 @@
+-    if (!is_vulkan && !vulkan_mode) { // NON-Vulkan block.
++    if (!is_vulkan && !vulkan_mode && !software_rendering) { // NON-Vulkan, EGL/GBM block.
+@@ -1740,0 +1950,11 @@
++    } else if (software_rendering) {
++        windata->software_framebuffer = true;
++        if (!KMSDRM_DRMInit(_this)) {
++            return false;
++        }
++
++        mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
++        dispdata->fullscreen_mode = mode ? *mode : dispdata->original_mode;
++        KMSDRM_GetModeToSet(window, &dispdata->mode);
++        window->w = window->windowed.w = dispdata->mode.hdisplay;
++        window->h = window->windowed.h = dispdata->mode.vdisplay;
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+@@ -126,0 +127,10 @@
++    bool software_framebuffer;
++    bool dumb_modeset;
++    struct
++    {
++        uint32_t handle;
++        uint32_t fb_id;
++        uint32_t pitch;
++        uint64_t size;
++        void *map;
++    } dumb;
+@@ -149,0 +160,3 @@
++extern bool KMSDRM_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window, SDL_PixelFormat *format, void **pixels, int *pitch);
++extern bool KMSDRM_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window, const SDL_Rect *rects, int numrects);
++extern void KMSDRM_DestroyWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window);

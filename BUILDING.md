@@ -78,6 +78,9 @@ sudo apt-get install binutils-aarch64-linux-gnu cmake gcc-aarch64-linux-gnu \
 ```
 
 SDL3 is built from the project's pinned source for the target.
+For the TrimUI cross-build, the pinned KMSDRM driver is patched to present
+SDL's software renderer through DRM dumb buffers, avoiding Mesa GBM/EGL for
+video output. The app launcher selects KMSDRM and software rendering.
 
 With the pinned firmware file available in the checkout, configure and build
 with:
