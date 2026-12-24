@@ -17,6 +17,9 @@ export HOME="$app_dir"
 export XDG_DATA_HOME="$app_dir/data"
 mkdir -p "$XDG_DATA_HOME"
 
+export SDL_VIDEODRIVER=kmsdrm
+export SDL_VIDEO_DRIVER=kmsdrm
+export SDL_RENDER_DRIVER=software
 export SDL_GAMECONTROLLERCONFIG="030000005e0400008e02000014010000,TRIMUI Player1,a:b1,b:b0,x:b3,y:b2,back:b6,guide:b8,start:b7,leftshoulder:b4,rightshoulder:b5,leftstick:b9,rightstick:b10,lefttrigger:a2,righttrigger:a5,leftx:a0,lefty:a1,rightx:a3,righty:a4,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
 
 "$app_dir/lib/ld-linux-aarch64.so.1" \
