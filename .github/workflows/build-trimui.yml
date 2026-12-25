@@ -166,12 +166,56 @@ jobs:
             exit 1
           fi
           ls -la "$app/lib"
-          sed -i 's/\r$//' "$app/launch.sh"
-          chmod +x "$app/launch.sh" "$app/m8emu"
 
-      - name: Upload TrimUI Brick artifact
+      - name: Assemble MustardOS app bundle
+        run: |
+          app=dist/Apps/m8emu
+          muos_app="dist/muos/M8 Headless"
+          mkdir -p "$muos_app"
+          cat > "$muos_app/mux_launch.ini" <<'EOF'
+          [Application]
+          Name = M8 Headless
+          Exec = mux_launch.sh
+          Category = Audio
+          EOF
+          cat > "$muos_app/mux_launch.sh" <<'EOF'
+          #!/bin/sh
+          app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          cd "$app_dir"
+          if [ -f /opt/muos/script/var/func.sh ]; then
+              . /opt/muos/script/var/func.sh
+          fi
+          exec > "$app_dir/launch.log" 2>&1
+
+          export HOME="$app_dir"
+          export XDG_DATA_HOME="$app_dir/data"
+          mkdir -p "$XDG_DATA_HOME"
+
+          export SDL_VIDEODRIVER=kmsdrm
+          export SDL_VIDEO_DRIVER=kmsdrm
+          export SDL_RENDER_DRIVER=software
+          export SDL_FRAMEBUFFER_ACCELERATION=0
+          export SDL_AUDIODRIVER=alsa
+          export SDL_GAMECONTROLLERCONFIG="030000005e0400008e02000014010000,TRIMUI Player1,a:b1,b:b0,x:b3,y:b2,back:b6,guide:b8,start:b7,leftshoulder:b4,rightshoulder:b5,leftstick:b9,rightstick:b10,lefttrigger:a2,righttrigger:a5,leftx:a0,lefty:a1,rightx:a3,righty:a4,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
+
+          exec "$app_dir/lib/ld-linux-aarch64.so.1" \
+              --library-path "$app_dir/lib:$app_dir/m8rt:$app_dir/aot:/usr/trimui/lib:/usr/lib:/lib" \
+              "$app_dir/m8emu" --fullscreen --no-keypad "$@"
+          EOF
+          cp "$app/m8emu" "$muos_app/"
+          cp -a "$app/lib" "$app/m8rt" "$app/aot" "$app/firmware" "$app/licenses" "$muos_app/"
+          cp "$app/gamecontrollerdb.txt" "$muos_app/"
+          sed -i 's/\r$//' "$muos_app/mux_launch.sh" "$muos_app/m8emu"
+          chmod +x "$muos_app/mux_launch.sh" "$muos_app/m8emu"
+
+      - name: Package MustardOS app
+        run: |
+          cd dist/muos
+          zip -r "../M8 Headless.muxapp" "M8 Headless"
+
+      - name: Upload MustardOS app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: m8emu-trimui-brick
-          path: dist/Apps/m8emu/
+          name: m8emu-trimui-brick-muxapp
+          path: dist/M8 Headless.muxapp
           if-no-files-found: error
